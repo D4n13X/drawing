@@ -140,7 +140,7 @@ public partial class Node
                 _causedReflow = true;
             }
 
-            foreach (Node child in _childNodes.ToArray()) {
+            foreach (Node child in ChildSnapshot) {
                 if (child.IsDisposed) continue;
 
                 if (child.ComputeStyle()) {
@@ -212,14 +212,8 @@ public partial class Node
 
         _styleCache.InvalidateMatchedRules();
 
-        try {
-            foreach (var node in _childNodes.ToArray()) {
-                node.ClearCachedQuerySelectorsRecursively();
-            }
-        } catch (InvalidOperationException) {
-            // Collection was modified exception caused by ToImmutableArray
-            // might _rarely_ happen here. Safe to ignore since we'll reflow
-            // anyway if this happens.
+        foreach (var node in ChildSnapshot) {
+            node.ClearCachedQuerySelectorsRecursively();
         }
     }
 

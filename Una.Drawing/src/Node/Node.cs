@@ -62,7 +62,6 @@ public partial class Node : IDisposable
             if (_nodeValue == value) return;
 
             _nodeValue           = value;
-            _textCachedNodeValue = null;
             _mustRepaint         = true;
             _mustReflow          = true;
 
@@ -260,6 +259,9 @@ public partial class Node : IDisposable
     private readonly ObservableHashSet<string>   _classList   = [];
     private readonly ObservableHashSet<string>   _tagsList    = [];
     private          ObservableCollection<Node>  _childNodes  = [];
+    // Published when the collection changes so layout and rendering can traverse it without copying.
+    private volatile Node[] _childSnapshot = [];
+    internal Node[] ChildSnapshot => _childSnapshot;
     private readonly Dictionary<string, object?> _attachments = new();
     
     public Node()
@@ -377,7 +379,10 @@ public partial class Node : IDisposable
         _texture?.Dispose();
         _texture = null;
 
-        lock (_childNodes) _childNodes = [];
+        lock (_childNodes) {
+            _childNodes = [];
+            _childSnapshot = [];
+        }
         lock (_classList) _classList.Clear();
         lock (_tagsList) _tagsList.Clear();
 
@@ -525,11 +530,7 @@ public partial class Node : IDisposable
 
     private void OnFontConfigurationChanged()
     {
-        _textCachedFontId    = null;
-        _textCachedFontSize  = null;
-        _textCachedNodeSize  = null;
-        _textCachedWordWrap  = null;
-        _textCachedNodeValue = null;
+        ClearTextCache();
         _mustReflow          = true;
         _mustComputeBounds   = true;
         _mustRepaint         = true;
@@ -540,6 +541,7 @@ public partial class Node : IDisposable
         // Removals from a disposed node can't affect a live tree.
         if (IsDisposed) return;
 
+        _childSnapshot = _childNodes.ToArray();
         switch (e) {
             case { Action: NotifyCollectionChangedAction.Add, NewItems: not null }: {
                 foreach (Node node in e.NewItems) OnChildAddedToList(node);
@@ -704,6 +706,7 @@ public partial class Node : IDisposable
         _childNodes.CollectionChanged -= HandleChildListChanged;
         _childNodes                   =  new(_childNodes.OrderBy(n => n.SortIndex));
         _childNodes.CollectionChanged += HandleChildListChanged;
+        _childSnapshot = _childNodes.ToArray();
 
         SignalReflow();
     }

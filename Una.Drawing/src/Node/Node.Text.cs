@@ -1,29 +1,32 @@
-﻿using Una.Drawing.Font;
+﻿using Lumina.Text.ReadOnly;
+using Una.Drawing.Font;
 
 namespace Una.Drawing;
 
 public partial class Node
 {
-    private EdgeSize _textCachedPadding = new();
-    private object?  _textCachedNodeValue;
-    private uint?    _textCachedFontId;
-    private float?   _textCachedFontSize;
-    private bool?    _textCachedWordWrap;
-    private Size?    _textCachedNodeSize;
-    private float?   _textCachedMaxWidth;
-    private bool     _mustRecomputeNodeValue = true;
+    // The layout code only reads this size and never assigns it to mutable bounds.
+    private static readonly Size EmptyTextSize = new();
+
+    private readonly record struct TextMeasurementKey(
+        ReadOnlySeString Value,
+        uint Font,
+        int FontSize,
+        float Width,
+        bool WordWrap,
+        bool TextOverflow,
+        float LineHeight,
+        float? MaxWidth
+    );
+
+    private TextMeasurementKey _textMeasurementKey;
+    private bool _mustRecomputeNodeValue = true;
 
     internal MeasuredText? NodeValueMeasurement { get; private set; }
 
     internal void ClearTextCache()
     {
-        _textCachedPadding      = new();
-        _textCachedNodeValue    = null;
-        _textCachedFontId       = null;
-        _textCachedFontSize     = null;
-        _textCachedWordWrap     = null;
-        _textCachedNodeSize     = null;
-        _textCachedMaxWidth     = null;
+        _textMeasurementKey     = default;
         _mustRecomputeNodeValue = true;
     }
 
@@ -44,59 +47,42 @@ public partial class Node
     internal Size ComputeContentSizeFromText()
     {
         if (!_mustRecomputeNodeValue && _nodeValue.IsEmpty) {
-            return new(0, 0);
+            return EmptyTextSize;
         }
 
-        if (!_mustRecomputeNodeValue && !MustRecomputeNodeValue()) {
-            return NodeValueMeasurement?.Size ?? new();
+        float width = MathF.Max(0, ComputedStyle.Size.Width);
+        if (width > 0) width -= ComputedStyle.Padding.HorizontalSize;
+        if (width == 0 && ComputedStyle.AutoSize.Horizontal == AutoSize.Grow) {
+            width = MathF.Max(0, Bounds.ContentSize.Width);
         }
 
-        if (_mustRecomputeNodeValue) {
-            _mustRecomputeNodeValue = false;
-        }
-        
-        _textCachedNodeValue = _nodeValue;
-        _textCachedWordWrap  = ComputedStyle.WordWrap;
-        _textCachedPadding   = ComputedStyle.Padding.Copy();
-        _textCachedFontId    = ComputedStyle.Font;
-        _textCachedFontSize  = ComputedStyle.FontSize;
-        _textCachedNodeSize  = ComputedStyle.Size.Copy();
-        _textCachedMaxWidth  = ComputedStyle.MaxWidth;
-
-        var font         = FontRegistry.Fonts[ComputedStyle.Font];
-        var maxLineWidth = MathF.Max(0, ComputedStyle.Size.Width);
-
-        if (maxLineWidth > 0) maxLineWidth -= ComputedStyle.Padding.HorizontalSize;
-
-        if (maxLineWidth == 0 && ComputedStyle.AutoSize.Horizontal == AutoSize.Grow) {
-            maxLineWidth = MathF.Max(0, Bounds.ContentSize.Width);
-        }
-
-        NodeValueMeasurement = font.MeasureText(
-            NodeValue,
+        var key = new TextMeasurementKey(
+            _nodeValue,
+            ComputedStyle.Font,
             ComputedStyle.FontSize,
-            maxLineWidth,
+            width,
             ComputedStyle.WordWrap,
             ComputedStyle.TextOverflow,
             ComputedStyle.LineHeight,
             ComputedStyle.MaxWidth
         );
 
-        return NodeValueMeasurement.Value.Size;
-    }
+        if (!_mustRecomputeNodeValue && key.Equals(_textMeasurementKey)) {
+            return NodeValueMeasurement?.Size ?? EmptyTextSize;
+        }
 
-    /// <summary>
-    /// Returns true if the computed text content and bounding box based on the
-    /// node value must be recomputed.
-    /// </summary>
-    internal bool MustRecomputeNodeValue()
-    {
-        return !_textCachedFontId.Equals(ComputedStyle.Font)
-            || (!_textCachedNodeSize?.Equals(ComputedStyle.Size) ?? true)
-            || (!_textCachedFontSize?.Equals(ComputedStyle.FontSize) ?? true)
-            || (!_textCachedWordWrap?.Equals(ComputedStyle.WordWrap) ?? true)
-            || (!_textCachedNodeValue?.Equals(_nodeValue) ?? true)
-            || (!_textCachedMaxWidth?.Equals(ComputedStyle.MaxWidth) ?? true)
-            || !_textCachedPadding.Equals(ComputedStyle.Padding);
+        var font = FontRegistry.Fonts[key.Font];
+        NodeValueMeasurement = font.MeasureText(
+            key.Value,
+            key.FontSize,
+            key.Width,
+            key.WordWrap,
+            key.TextOverflow,
+            key.LineHeight,
+            key.MaxWidth
+        );
+        _textMeasurementKey = key;
+        _mustRecomputeNodeValue = false;
+        return NodeValueMeasurement.Value.Size;
     }
 }

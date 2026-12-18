@@ -94,7 +94,7 @@ public partial class Node
 
         var changed = false;
 
-        foreach (Node child in _childNodes.ToArray()) {
+        foreach (Node child in ChildSnapshot) {
             bool result         = child.InvokeReflowHook();
             if (result) changed = true;
         }
@@ -108,20 +108,14 @@ public partial class Node
     {
         Dictionary<Anchor.AnchorPoint, List<Node>> anchorNodes = [];
 
-        try {
-            foreach (Node child in _childNodes.ToArray()) {
-                if (!anchorNodes.TryGetValue(child.ComputedStyle.Anchor.Point, out var value)) {
-                    anchorNodes[child.ComputedStyle.Anchor.Point] = value = [];
-                }
-
-                value.Add(child);
+        foreach (Node child in ChildSnapshot) {
+            var point = child.ComputedStyle.Anchor.Point;
+            if (!anchorNodes.TryGetValue(point, out var value)) {
+                anchorNodes[point] = value = [];
             }
 
-            AnchorToChildNodes = anchorNodes;
-        } catch (ArgumentException) {
-            // This can happen if the child node is added or disposed while
-            // the ".ToArray()" method is being called, in which case
-            // we'll reflow on the next frame anyway.
+            value.Add(child);
         }
+        AnchorToChildNodes = anchorNodes;
     }
 }
